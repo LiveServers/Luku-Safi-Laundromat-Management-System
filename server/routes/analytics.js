@@ -1,17 +1,23 @@
 const express = require('express');
 const db = require('../config/database');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, requireOwner } = require('../middleware');
 const { customerFrequencyCalculator } = require('../utils/customerFrequencyCalculator');
 const { constructEndDate } = require("../utils/constructEndDate");
 const { constructPeriodRange } = require("../utils/constructPeriodRange");
 const { summarizeExpenses } = require('../utils/expenseSummary');
+const {
+  locationIdSchema, locationQuerySchema, monthlyReportQuerySchema, periodReportQuerySchema
+} = require('../schemas/analytics');
 
 const router = express.Router();
 
 // Get dashboard analytics
 router.get('/dashboard', authenticateToken, async (req, res) => {
   try {
-    const locationId = req.query.location_id;
+    const isOwner = req.user.role === 'owner';
+    const location = locationIdSchema.safeParse(isOwner ? req.query.location_id : undefined);
+    if (!location.success) return res.status(400).json({ error: 'A valid location ID is required' });
+    const locationId = location.data;
     
     // Build location filter
     let locationFilter = '';
@@ -20,6 +26,44 @@ router.get('/dashboard', authenticateToken, async (req, res) => {
       locationFilter = ' AND location_id = $1';
       locationParams = [locationId];
     }
+
+    // Get pending orders
+    const pendingOrdersResult = await db.query(
+      `SELECT COUNT(*) as count FROM orders WHERE status IN ('received', 'processing')${locationFilter}`,
+      locationParams
+    );
+    const pendingOrders = parseInt(pendingOrdersResult.rows[0].count) || 0;
+
+    // Get recent orders
+    const recentOrdersResult = await db.query(`
+      SELECT 
+        o.*,
+        c.name as customer_name,
+        l.display_name as location_name
+      FROM orders o
+      LEFT JOIN customers c ON o.customer_id = c.id
+      LEFT JOIN locations l ON o.location_id = l.id
+      ${locationId ? 'WHERE o.location_id = $1' : ''}
+      ORDER BY o.created_at DESC
+      LIMIT 5
+    `, locationParams);
+
+    const recentOrders = recentOrdersResult.rows.map(row => ({
+      id: row.id,
+      customer_id: row.customer_id,
+      service_type: row.service_type,
+      total_amount: parseFloat(row.total_amount),
+      discount_amount: parseFloat(row.discount_amount),
+      payment_status: row.payment_status,
+      status: row.status,
+      created_at: row.created_at,
+      location: row.location_name ? {
+        name: row.location_name
+      } : null,
+      customers: row.customer_name ? { name: row.customer_name } : null
+    }));
+
+    if (!isOwner) return res.json({ pendingOrders, recentOrders });
 
     // Get total revenue
     const revenueResult = await db.query(
@@ -49,42 +93,6 @@ router.get('/dashboard', authenticateToken, async (req, res) => {
     );
     const totalCustomers = parseInt(customersCountResult.rows[0].count) || 0;
 
-    // Get pending orders
-    const pendingOrdersResult = await db.query(
-      `SELECT COUNT(*) as count FROM orders WHERE status IN ('received', 'processing')${locationFilter}`,
-      locationParams
-    );
-    const pendingOrders = parseInt(pendingOrdersResult.rows[0].count) || 0;
-
-    // Get recent orders
-    const recentOrdersResult = await db.query(`
-      SELECT 
-        o.*,
-        c.name as customer_name,
-        l.display_name as location_name
-      FROM orders o
-      LEFT JOIN customers c ON o.customer_id = c.id
-      LEFT JOIN locations l ON o.location_id = l.id
-      WHERE 1=1${locationFilter}
-      ORDER BY o.created_at DESC
-      LIMIT 5
-    `, locationParams);
-
-    const recentOrders = recentOrdersResult.rows.map(row => ({
-      id: row.id,
-      customer_id: row.customer_id,
-      service_type: row.service_type,
-      total_amount: parseFloat(row.total_amount),
-      discount_amount: parseFloat(row.discount_amount),
-      payment_status: row.payment_status,
-      status: row.status,
-      created_at: row.created_at,
-      location: row.location_name ? {
-        name: row.location_name
-      } : null,
-      customers: row.customer_name ? { name: row.customer_name } : null
-    }));
-
     res.json({
       totalRevenue,
       totalExpenses,
@@ -101,9 +109,11 @@ router.get('/dashboard', authenticateToken, async (req, res) => {
 });
 
 // Get revenue chart data
-router.get('/revenue-chart', authenticateToken, async (req, res) => {
+router.get('/revenue-chart', authenticateToken, requireOwner, async (req, res) => {
   try {
-    const locationId = req.query.location_id;
+    const query = locationQuerySchema.safeParse(req.query);
+    if (!query.success) return res.status(400).json({ error: 'A valid location ID is required' });
+    const { location_id: locationId } = query.data;
     
     // Build location filter
     let locationFilter = '';
@@ -136,9 +146,11 @@ router.get('/revenue-chart', authenticateToken, async (req, res) => {
 });
 
 // Get expenses chart data
-router.get('/expenses-chart', authenticateToken, async (req, res) => {
+router.get('/expenses-chart', authenticateToken, requireOwner, async (req, res) => {
   try {
-    const locationId = req.query.location_id;
+    const query = locationQuerySchema.safeParse(req.query);
+    if (!query.success) return res.status(400).json({ error: 'A valid location ID is required' });
+    const { location_id: locationId } = query.data;
     
     // Build location filter
     let locationFilter = '';
@@ -171,9 +183,11 @@ router.get('/expenses-chart', authenticateToken, async (req, res) => {
 });
 
 // Get monthly reports
-router.get('/monthly-report', authenticateToken, async (req, res) => {
+router.get('/monthly-report', authenticateToken, requireOwner, async (req, res) => {
   try {
-    const { month, year, location_id } = req.query;
+    const query = monthlyReportQuerySchema.safeParse(req.query);
+    if (!query.success) return res.status(400).json({ error: 'Invalid monthly report filters' });
+    const { month, year, location_id } = query.data;
     const startDate = `${year}-${month.padStart(2, '0')}-01`;
     const endDate = constructEndDate(year, month);
 
@@ -262,9 +276,11 @@ router.get('/monthly-report', authenticateToken, async (req, res) => {
   }
 });
 
-router.get('/period-report', authenticateToken, async (req, res) => {
+router.get('/period-report', authenticateToken, requireOwner, async (req, res) => {
   try {
-    const { period = 'monthly', month, year, quarter, half, location_id } = req.query;
+    const query = periodReportQuerySchema.safeParse(req.query);
+    if (!query.success) return res.status(400).json({ error: 'Invalid period report filters' });
+    const { period, month, year, quarter, half, location_id } = query.data;
     const { startDate, endDate, label } = constructPeriodRange({ period, year, month, quarter, half });
 
     let locationFilter = '';

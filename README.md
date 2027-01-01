@@ -143,14 +143,14 @@ For a backend running locally, pipe the same JSON into `node --env-file=.env scr
 - `GET /api/orders` - Get all orders
 - `POST /api/orders` - Create new order
 - `PUT /api/orders/:id` - Update order
-- `DELETE /api/orders/:id` - Delete order
+- `DELETE /api/orders/:id` - Delete order (owner only)
 
 ### Customers
 - `GET /api/customers` - Get all customers
 - `POST /api/customers` - Create new customer
 - `GET /api/customers/:id/history` - Get customer history and analytics
 
-### Expenses
+### Expenses (owner only)
 - `GET /api/expenses` - Get all expenses
 - `POST /api/expenses` - Create new expense
 - `PUT /api/expenses/:id` - Update expense
@@ -163,10 +163,11 @@ For a backend running locally, pipe the same JSON into `node --env-file=.env scr
 - `PUT /api/services/:id` - Update service (owner only)
 
 ### Analytics
-- `GET /api/analytics/dashboard` - Dashboard statistics
-- `GET /api/analytics/revenue-chart` - Revenue chart data
-- `GET /api/analytics/expenses-chart` - Expenses chart data
-- `GET /api/analytics/monthly-report` - Monthly reports
+- `GET /api/analytics/dashboard` - Pending and recent orders for authenticated staff, plus financial totals, total counts, and location filtering for owners
+- `GET /api/analytics/revenue-chart` - Revenue chart data (owner only)
+- `GET /api/analytics/expenses-chart` - Expenses chart data (owner only)
+- `GET /api/analytics/monthly-report` - Monthly reports (owner only)
+- `GET /api/analytics/period-report` - Period reports (owner only)
 
 ## Features
 

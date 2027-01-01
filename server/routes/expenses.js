@@ -1,9 +1,10 @@
 const express = require('express');
 const db = require('../config/database');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, requireOwner } = require('../middleware');
 const { summarizeExpenses, monthRange } = require('../utils/expenseSummary');
 
 const router = express.Router();
+router.use(authenticateToken, requireOwner);
 
 const MONTH_LABELS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -11,7 +12,7 @@ const MONTH_LABELS = [
 ];
 
 // Get all expenses
-router.get('/', authenticateToken, async (req, res) => {
+router.get('/', async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
@@ -100,7 +101,7 @@ router.get('/', authenticateToken, async (req, res) => {
   }
 });
 
-router.get('/summary', authenticateToken, async (req, res) => {
+router.get('/summary', async (req, res) => {
   try {
     const now = new Date();
     const year = req.query.year || String(now.getFullYear());
@@ -157,7 +158,7 @@ router.get('/summary', authenticateToken, async (req, res) => {
 });
 
 // Create expense
-router.post('/', authenticateToken, async (req, res) => {
+router.post('/', async (req, res) => {
   try {
     const { category, description, amount, date, transaction_code, location_id } = req.body;
 
@@ -174,7 +175,7 @@ router.post('/', authenticateToken, async (req, res) => {
 });
 
 // Update expense
-router.put('/:id', authenticateToken, async (req, res) => {
+router.put('/:id', async (req, res) => {
   try {
     const { category, description, amount, date, transaction_code, location_id } = req.body;
 
@@ -237,7 +238,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
 });
 
 // Delete expense
-router.delete('/:id', authenticateToken, async (req, res) => {
+router.delete('/:id', async (req, res) => {
   try {
     const result = await db.query('DELETE FROM expenses WHERE id = $1', [req.params.id]);
 
