@@ -1,16 +1,8 @@
 const express = require('express');
 const db = require('../config/database');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, requireOwner } = require('../middleware');
 
 const router = express.Router();
-
-// Middleware to check if user is owner
-const requireOwner = (req, res, next) => {
-  if (req.user.role !== 'owner') {
-    return res.status(403).json({ error: 'Access denied. Owner role required.' });
-  }
-  next();
-};
 
 // Get all active services (accessible to all authenticated users)
 router.get('/', authenticateToken, async (req, res) => {
